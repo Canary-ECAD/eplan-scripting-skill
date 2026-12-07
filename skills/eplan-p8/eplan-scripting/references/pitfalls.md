@@ -322,3 +322,54 @@ project. The `.elk` is a UTF-16 LE text file of two lines (`<old>.edb` and a
 format number such as `13.0`); its first line does not have to be rewritten — a
 clone whose `.elk` still names the template's `.edb` opened fine after the
 upgrade. If you do rewrite it, keep UTF-16 LE with BOM.
+
+## 13. EPLAN 2.9.4 compatibility gotchas (vs 2022–2027)
+
+Verified by diffing the official 2.9.4 and 2026.0.3 API XML documentation and
+field reports from EPLAN 2.9.4.14642:
+
+- **Script compiler does not reference `Newtonsoft.Json.dll`, and `#r` fails (`CS1024`/`CS1025`).**
+  Even though `Newtonsoft.Json.dll` is present in EPLAN 2.9's `Bin` folder,
+  both `Newtonsoft.Json.JsonConvert.SerializeObject` and `using Newtonsoft.Json.Linq;`
+  (`JObject`, `JArray`, `JToken`) fail to compile with `CS0246`. Adding `#r`
+  does not work because EPLAN 2.9's script compiler rejects it with
+  `CS1024`/`CS1025`. Keep 2.9-compatible scripts self-contained using only
+  `mscorlib` types (`Dictionary<string, object>`, `List<object>`, `StringBuilder`)
+  for both JSON parsing and JSON serialization.
+- **`FunctionCategory` was named `Category` in 2.9.4.**
+  In 2.9.4 the enum is `Eplan.EplApi.DataModel.Function.Enums.Category` and the
+  properties are `Function.Category` and `FunctionsFilter.Category`. In 2022+
+  (verified on 2026.0.3) it moved to `Eplan.EplApi.Base.Enums.FunctionCategory`
+  (`Function.FunctionCategory`, `FunctionsFilter.FunctionCategory`). All 181
+  enum member names are identical (`PLCTerminal`, `Terminal`, `TerminalDefText`,
+  etc.; only `CableUnit` was added later). Reflective scripts must match
+  `ParameterType.Name == "FunctionCategory" || ParameterType.Name == "Category"`
+  on `FunctionDefinition`'s 4-arg constructor and fall back
+  `PropText(fn, "FunctionCategory") ?? PropText(fn, "Category")`.
+- **No Ribbon UI.**
+  `Eplan.EplApi.Gui.RibbonBar`, `RibbonTab`, `RibbonCommandGroup`,
+  `RibbonCommand`, and the actions `MfExportRibbonBarAction` /
+  `MfImportRibbonBarAction` do not exist in 2.9.4 (Ribbon arrived in 2022; 2.9
+  uses `Eplan.EplApi.Gui.Menu`).
+- **Missing API members and overloads in 2.9.4:**
+  - `TextBase.AlignmentBoxTextFittingPermitted` does not exist.
+  - `MDPartsDatabase` has only the parameterless ctor `()` (no `(string)` ctor,
+    no `Name`/`ID`/`Currency_1`/`Currency_2` properties, no `ExportParts*`,
+    `GetPartVariants*`, `GetParts(MDObjectFilter)`, or `ImportParts*` methods);
+    open the DB through `MDPartsManagement.OpenDatabase()`.
+  - `Page.CopyTo` has only the 4-arg overload `(Project, PagePropertyList, NumerationMode, bool)` (not the 5-arg overload).
+  - `PropertyPlacement.GetBoundingBox` has only the 0-arg overload (not `GetBoundingBox(bool)`).
+  - `CONNECTION_SADDLEJUMPER_SLOT` (#31163) and `MDPart` properties
+    `BusSystemKind`, `PlcSubdeviceIndex`, `SignalRange` do not exist.
+- **Missing CLI actions and parameters in 2.9.4:**
+  - Actions absent in 2.9.4: `import3d`, `preparemacros`.
+  - Parameters added post-2.9: `backup /AUTOCOPYREFDATA` (2.9 used
+    `/BACKUPAMOUNT`, `/BACKUPMEDIA`, `/COMPRESSPRJ`, `/SPLITSIZE`),
+    `renumber /KEEPIDENTIFIER` (2.9 used `/FIELD`, `/INDEX`, `/NUMBERDIGITS`).
+- **Runtime:** EPLAN 2.9.4 runs on **.NET Framework 4.7.2** (vs 4.8.1 on 2026
+  and .NET 8 on 2027).
+- **What is identical:** the core live-drawing APIs (`Function.Create`
+  2-arg/4-arg, `DynamicConnectionLine`, `Graphics.Text.Create`,
+  `DimensionItem.Create`, `Page.AllFirstLevelPlacements`,
+  `Group.SubPlacements`, `Function.AddArticleReference`, `Insert.WindowMacro`,
+  `SelectionSet.GetCurrentProject`) match between 2.9.4 and 2026.0.3.
